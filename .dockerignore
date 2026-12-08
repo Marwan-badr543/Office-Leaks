@@ -1,0 +1,31 @@
+# Exclude Python virtual environments
+venv
+.venv
+venv_dev
+
+# Exclude Python bytecode caches
+__pycache__
+*.pyc
+*.pyo
+
+# Exclude frontend (built separately with its own Dockerfile)
+office_leaks_frontend
+
+# Exclude environment/secret files so they are never baked into the Docker image
+.env
+.env.*
+office_leaks/.env
+office_leaks/.env.*
+
+# Exclude local databases, logs, git, and docs
+*.sqlite3
+*.sqlite3-journal
+*.db
+*.log
+logs
+office_leaks/logs
+.git
+.gitignore
+*.md
+*.txt
+!requirements.txt

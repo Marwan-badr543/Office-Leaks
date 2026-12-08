@@ -1,0 +1,130 @@
+# ==============================================================================
+# Docker Compose configuration for DEVELOPMENT (builds from local Dockerfiles)
+# Usage: docker compose up --build
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # Redis Cache & Huey Task Queue Broker
+  # ----------------------------------------------------------------------------
+  redis:
+    # Use the lightweight official Redis 7 Alpine image
+    image: redis:7-alpine
+    # Give the Redis container a predictable name
+    container_name: office-leaks-redis
+    # Automatically restart Redis if it crashes
+    restart: unless-stopped
+    # Verify Redis is ready to accept connections before `backend` and `huey` start
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Attach to the shared internal Docker network
+    networks:
+      - app-network
+
+  # ----------------------------------------------------------------------------
+  # Django Backend (Python 3.12 + Gunicorn on port 8000)
+  # ----------------------------------------------------------------------------
+  backend:
+    # Build using repo root as context (since requirements.txt is at repo root)
+    build:
+      context: .
+      dockerfile: office_leaks/Dockerfile
+    # Give the container a predictable name
+    container_name: office-leaks-backend
+    # Automatically restart if the backend crashes
+    restart: unless-stopped
+    # Wait until Redis passes its healthcheck before starting
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Load runtime secrets/config from ./office_leaks/.env (not baked into the image)
+    env_file:
+      - ./office_leaks/.env
+    # Override Redis settings and ALLOWED_HOSTS so Django accepts requests from `frontend` (`backend:8000`)
+    environment:
+      ALLOWED_HOSTS: 127.0.0.1,localhost,backend
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_URL: redis://redis:6379/0
+    # Persist SQLite database and logs outside the container
+    volumes:
+      - ./office_leaks/db.sqlite3:/app/db.sqlite3
+      - ./office_leaks/logs:/app/logs
+    # Map host port 8000 -> container port 8000
+    ports:
+      - "8000:8000"
+    # Attach to the shared internal Docker network
+    networks:
+      - app-network
+
+  # ----------------------------------------------------------------------------
+  # Huey Task Queue Consumer (reuses the backend image)
+  # ----------------------------------------------------------------------------
+  huey:
+    # Build using the same backend Dockerfile (Docker shares the build cache with `backend`)
+    build:
+      context: .
+      dockerfile: office_leaks/Dockerfile
+    # Give the Huey worker container a predictable name
+    container_name: office-leaks-huey
+    # Automatically restart if the worker crashes
+    restart: unless-stopped
+    # Start after Redis is healthy and backend is created
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    # Load the same runtime environment as backend
+    env_file:
+      - ./office_leaks/.env
+    # Override Redis settings so Huey connects to the `redis` container
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_URL: redis://redis:6379/0
+    # Share the same SQLite DB and logs volume with backend
+    volumes:
+      - ./office_leaks/db.sqlite3:/app/db.sqlite3
+      - ./office_leaks/logs:/app/logs
+    # Override CMD to run the Huey consumer instead of Gunicorn
+    command: ["python", "manage.py", "run_huey"]
+    # Disable the HTTP healthcheck inherited from the backend Dockerfile (Huey has no HTTP server)
+    healthcheck:
+      disable: true
+    # Attach to the shared internal Docker network
+    networks:
+      - app-network
+
+  # ----------------------------------------------------------------------------
+  # Vite React Frontend (dev server on port 5173)
+  # ----------------------------------------------------------------------------
+  frontend:
+    # Build configuration using ./office_leaks_frontend/Dockerfile
+    build:
+      context: ./office_leaks_frontend
+      dockerfile: Dockerfile
+    # Give the container a predictable name
+    container_name: office-leaks-frontend
+    # Automatically restart if it crashes
+    restart: unless-stopped
+    # Proxy /api requests from Vite dev server to the `backend` container (avoids CORS issues)
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
+    # Start after backend is created
+    depends_on:
+      - backend
+    # Map host port 5173 -> container port 5173 (Vite dev server)
+    ports:
+      - "5173:5173"
+    # Attach to the shared internal Docker network
+    networks:
+      - app-network
+
+# Private bridge network so all containers can communicate by service name (`redis`, `backend`)
+networks:
+  app-network:
+    driver: bridge

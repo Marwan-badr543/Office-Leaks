@@ -1,0 +1,15 @@
+# Exclude local Node dependencies (installed fresh inside Docker)
+node_modules
+
+# Exclude local Vite build output
+dist
+
+# Exclude local environment/secret files
+.env
+.env.*
+
+# Exclude logs and git files
+*.log
+.git
+.gitignore
+README.md

@@ -13,6 +13,7 @@ class NotificationStrategyTests(TestCase):
             username='testuser',
             email='test@example.com',
             password='password123',
+            age=25,
         )
 
     def test_milestones_trigger_notification(self):
