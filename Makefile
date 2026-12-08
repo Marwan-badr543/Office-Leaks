@@ -5,7 +5,7 @@ PY          := $(VENV_BIN)/python
 PIP         := $(VENV_BIN)/pip
 BACKEND_DIR := office_leaks
 FRONTEND_DIR := office_leaks_frontend
-ENV_FILE    := $(BACKEND_DIR)/office_leaks/.env
+ENV_FILE    := $(BACKEND_DIR)/.env
 
 EXTRA_DEPS  := djangorestframework-simplejwt redis huey google-genai standard-imghdr
 
